@@ -1,0 +1,4 @@
+PASS demo mode=up http=200 body={"status": "UP"}
+PASS demo mode=down http=503 body={"status": "DOWN"}
+PASS demo mode=error http=500 body={"error": "internal error"}
+PASS demo mode=invalid http=200 body=not json
