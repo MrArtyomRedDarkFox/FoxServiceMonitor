@@ -4,3 +4,16 @@ target/
 *.iml
 .vscode/
 __pycache__/
+
+# Local backups and security files
+backups/
+certs/
+.env
+compose.override.yaml
+*.dump
+*.partial
+*.log
+*.key
+*.p12
+*.pfx
+target/
