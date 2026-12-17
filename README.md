@@ -1,13 +1,24 @@
-# FoxServiceMonitor — учебная практика ПМ.11
+# FoxServiceMonitor — учебная и производственная практика ПМ.11
 
-Вариант 1: сервис мониторинга доступности приложений. Java 21, Spring Boot 3.5.8, Spring JDBC, Spring Security, PostgreSQL 16, Maven. Версия проекта 0.1.0 — первая реализация, полная интеграционная проверка ещё требуется.
+Вариант 1: сервис мониторинга доступности приложений. Java 21, Spring Boot 3.5.8, Spring JDBC, Spring Security, PostgreSQL 16, Maven. Версия проекта: 0.1.0 (версия Maven). В рамках производственной практики добавлены веб-панель, миграции БД, аудит и резервное копирование.
+
+## Архитектура
+
+```mermaid
+flowchart LR
+    U[Пользователь] --> M[Spring Boot / REST API / Dashboard]
+    M --> D[(PostgreSQL 16)]
+    M --> H[Demo Service / Health API]
+    B[PowerShell backup scripts] --> D
+    B --> F[Локальные резервные копии]
+```
 
 ## 1. Запуск на Windows (PowerShell)
 
 Установите Docker Desktop с Docker Compose и запустите его. Распакуйте архив и откройте терминал в папке `FoxServiceMonitor`. Выполните:
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
@@ -26,6 +37,8 @@ Invoke-RestMethod http://localhost:8080/actuator/health
 ```
 
 Если порт 8080 или 5433 занят, измените **левую** часть соответствующего `ports` в compose.yaml, а также адреса в командах ниже. Порт контейнера не меняйте. Сборка требует интернет-доступа к Maven Central и реестру Docker.
+
+Веб-панель: http://localhost:8080/api/dashboard/index.html (вход с учётной записью приложения). Для действующего стенда сохраните существующий `.env`.
 
 ## 2. Демонстрация API (PowerShell)
 
@@ -93,9 +106,9 @@ curl -u reader 'http://localhost:8080/api/stats/uptime?appId=1&from=2026-12-08T1
 
 ## 4. БД и вычисление статистики
 
-`sql/schema.sql` содержит DDL. Spring JDBC автоматически выполняет его при старте из `src/main/resources/schema.sql`. Таблицы: users, apps, health_checks. Индекс `(app_id, checked_at DESC, id DESC)` поддерживает поиск последнего наблюдения и истории. Периоды недоступности вычисляются из истории, отдельная таблица не нужна.
+`sql/schema.sql` содержит DDL. Spring JDBC автоматически выполняет его при старте из `src/main/resources/schema.sql`. Базовые таблицы: users, apps, health_checks. После применения миграций добавлены audit_log, backup_log и schema_migrations. ндекс `(app_id, checked_at DESC, id DESC)` поддерживает поиск последнего наблюдения и истории. Периоды недоступности вычисляются из истории, отдельная таблица не нужна.
 
-Статус предполагается постоянным от момента наблюдения до следующей проверки. При полном покрытии процент = (длительность интервала − длительность DOWN) / длительность интервала × 100. До первого наблюдения состояние неизвестно; в таком случае процент вычисляется по наблюдаемой части, возвращается `completeCoverage=false`. При отсутствии наблюдений `uptimePercent=null`. Наблюдения на правой границе не включаются. Соседние интервалы DOWN одинаковой причины объединяются. Из-за дискретного опроса статистика является оценкой; остановка самого монитора пока не выделяется как отдельное неизвестное состояние, длительный разрыв может исказить результат. Опрос последовательный, рассчитан на небольшой учебный стенд.
+Статус предполагается постоянным от момента наблюдения до следующей проверки. При полном покрытии процент = (длительность интервала − длительность DOWN) / длительность интервала × 100. До первого наблюдения состояние неизвестно; в таком случае процент вычисляется по наблюдаемой части, возвращается `completeCoverage=false`. При отсутствии наблюдений `uptimePercent=null`. Наблюдения на правой границе не включаются. Соседние интервалы DOWN одинаковой причины объединяются. з-за дискретного опроса статистика является оценкой; остановка самого монитора пока не выделяется как отдельное неизвестное состояние, длительный разрыв может исказить результат. Опрос последовательный, рассчитан на небольшой учебный стенд.
 
 ## 5. Запуск без Docker для Java
 
@@ -118,11 +131,32 @@ mvn clean verify
 mvn spring-boot:run
 ```
 
-Демо можно запустить отдельным терминалом `python demo/server.py` и регистрировать `http://localhost:8081/actuator/health` вместо docker-адреса. Учетные записи admin и reader создаются только при отсутствии в БД. Изменение `.env` не сбрасывает существующие пароли. При первом запуске DDL создаётся автоматически; дополнительно можно выполнить `psql -U foxmonitor -d foxmonitor -f sql/schema.sql`.
+Демо можно запустить отдельным терминалом `python demo/server.py` и регистрировать `http://localhost:8081/actuator/health` вместо docker-адреса. Учетные записи admin и reader создаются только при отсутствии в БД. зменение `.env` не сбрасывает существующие пароли. При первом запуске DDL создаётся автоматически; дополнительно можно выполнить `psql -U foxmonitor -d foxmonitor -f sql/schema.sql`.
 
 ## 6. Проверки и ограничения
 
-Фактически выполнены 14 автономных проверок Java 21: `docs/core-test-results.txt`. Повторить без Maven: `powershell -ExecutionPolicy Bypass -File scripts/check-core.ps1` или `bash scripts/check-core.sh`. Тесты JUnit (включая реальный локальный HTTP, таймаут и соединение) добавлены, но в среде подготовки не запускались: нет Maven, Docker и доступа к Maven Central. Проверка Spring Security, PostgreSQL и полного Docker-развёртывания ещё требуется. `mvn clean verify` или сборка Docker запустит JUnit. Для отчёта используйте реальные результаты и снимки экрана после запуска.
+В учебной версии выполнены 14 автономных проверок Java 21 (`docs/core-test-results.txt`). В обновлённой версии 17.12.2026 сборка Maven завершилась `BUILD SUCCESS`.
+
+| Набор JUnit | Тестов | Ошибок | Неудач | Пропущено |
+|---|---:|---:|---:|---:|
+| CoreTest | 1 | 0 | 0 | 0 |
+| HealthProbeTest | 1 | 0 | 0 | 0 |
+| ProductionControllerTest | 4 | 0 | 0 | 0 |
+| Итого | 6 | 0 | 0 | 0 |
+
+Повторная проверка на Windows без локальной установки Maven:
+
+```powershell
+docker run --rm -v "${PWD}:/app" -v foxmonitor-maven-cache:/root/.m2 -w /app maven:3.9.9-eclipse-temurin-21 mvn -B clean verify
+```
+
+Для просмотра результатов:
+
+```powershell
+Get-ChildItem target/surefire-reports/*.txt | Select-String "Tests run:"
+```
+
+Успешные тесты не заменяют полную проверку безопасности и интеграционных сценариев.
 
 Basic Auth используется только в учебном локальном REST-клиенте. Пароли в БД — BCrypt, SQL параметризован, секреты исключены из Git. Не публикуйте стенд в интернет: HTTP не шифрует Basic Auth, CSRF отключена для CLI API, администратор может задавать внутренние адреса для мониторинга, нет строгого списка доверенных хостов и лимита тела ответа. Для публичной эксплуатации нужны HTTPS, отдельная защита от SSRF, ограничение запросов, управление учётными записями и миграции БД. PostgreSQL подключён под владельцем учебной базы, а роли ADMIN/USER реализованы на уровне приложения.
 
@@ -133,11 +167,62 @@ Basic Auth используется только в учебном локаль�
 - `src/test/java` — тесты;
 - `sql` — схема БД;
 - `demo` — эмулятор проверяемого приложения;
-- `scripts` — автономная проверка Java;
+- `scripts` — автономная проверка Java и сценарии резервного копирования;
+- `sql/migrations` — миграции и SQL-проверки;
+- `src/main/resources/static/api/dashboard` — HTML, CSS и JavaScript веб-панели;
 - `docs` — диаграммы, проект главы 1 и чек-лист испытаний.
 
 Остановка: `docker compose down` (данные сохраняются). `docker compose down -v` удаляет БД и всю историю — только для осознанного сброса учебного стенда.
 
-## 8. GitHub
+## 8. Производственная практика: база данных и миграции
 
-Создайте пустой репозиторий FoxServiceMonitor на GitHub. Выполните `git init`, `git add .`, `git commit -m "Initial PM11 monitoring project"`, `git branch -M main`, `git remote add origin <реальный URL репозитория>`, `git push -u origin main`. Не добавляйте `.env`. В приложение В отчёта внесите фактическую ссылку. Репозиторий не создан автоматически.
+| Таблица | Назначение |
+|---|---|
+| users | Учётные записи |
+| apps | Зарегистрированные приложения и текущий статус |
+| health_checks | История проверок |
+| audit_log | Журнал аудита |
+| backup_log | Журнал резервного копирования |
+| schema_migrations | Учёт миграций |
+
+Файлы `sql/migrations/V002__production_base.sql` и `sql/migrations/V003__availability.sql` расширяют базовую схему. Для проверки предусмотрены `verify_V002.sql` и `verify_V003.sql`. Перед применением к существующей базе необходимо сделать резервную копию и проверить содержимое миграций. Автоматическое применение этих файлов при запуске не подтверждено.
+
+## 9. Резервное копирование и восстановление
+
+Из корня проекта в PowerShell при работающем PostgreSQL:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/backup-main.ps1
+```
+
+Дополнительный сценарий: `scripts/backup-pp.ps1`. Перед его запуском проверьте имя целевой базы в файле. Локальные копии основной базы находятся в `backups/main`.
+
+Пример восстановления в **новую отдельную** тестовую базу (не перезаписывает основную базу). Выберите проверенный архив:
+
+```powershell
+$dump = Get-ChildItem backups/main/*.dump | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $dump) { throw 'Backup not found' }
+docker compose cp "$($dump.FullName)" db:/tmp/restore_check.dump
+docker compose exec -T db createdb -U foxmonitor foxmonitor_restore_check
+if ($LASTEXITCODE -ne 0) { throw 'Cannot create test database' }
+docker compose exec -T db pg_restore -U foxmonitor -d foxmonitor_restore_check --exit-on-error /tmp/restore_check.dump
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+docker compose exec -T db psql -U foxmonitor -d foxmonitor_restore_check -c "SELECT COUNT(*) FROM public.health_checks;"
+docker compose exec -T db rm -f /tmp/restore_check.dump
+```
+
+Имя тестовой базы должно быть свободным. В ранее выполненной проверке восстановления в `foxmonitor_main_restore` подтверждено наличие шести таблиц, включая 437 записей проверок, 2 пользователя и 1 приложение. Это результат конкретного снимка, а не постоянные значения.
+
+## 10. Безопасность и эксплуатация
+
+Локальные `.env`, `certs/`, `backups/`, `compose.override.yaml`, файлы ключей и дампы исключены из Git. Локальная TLS-конфигурация PostgreSQL не распространяется вместе с публичным репозиторием; её необходимо настраивать отдельно. TLS базы данных не означает HTTPS для веб-интерфейса. Стенд предназначен для локальной демонстрации.
+
+Дополнительные маршруты API определяются в `ProductionController.java` и `DashboardIdentityController.java`; их точные пути и права следует сверять с исходным кодом.
+
+## 11. GitHub
+
+Репозиторий: https://github.com/MrArtyomRedDarkFox/FoxServiceMonitor
+
+Ветка: `main`. Коммит реализации производственной практики: `fc26db8`.
+
+Автор: MrArtyomRedDarkFox.
